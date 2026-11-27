@@ -1,5 +1,5 @@
 # ============================================================================
-# Trait Evaluation Summary App
+# Descriptive Statistics Calculator App
 # ----------------------------------------------------------------------------
 # Upload a field-study Excel file (protein expression), optionally a second
 # file (bioassay), and merge them by user-chosen key columns with a chosen
@@ -110,7 +110,7 @@ read_upload <- function(path, sheet) {
 # UI
 # ----------------------------------------------------------------------------
 ui <- page_sidebar(
-  title = "Event expression calculator",
+  title = "Descriptive Statistics calculator",
   theme  = bs_theme(bootswatch = "flatly", base_font = font_google("Inter")),
 
   sidebar = sidebar(
