@@ -17,4 +17,4 @@ A Shiny app for descriptive statistics in event selection
 install.packages(c("shiny", "bslib", "readxl", "dplyr", "tidyr", "ggplot2", "DT"))
 
 # Run
-shiny::runApp()
+shiny::runGitHub("Descriptive-Statistics-Calculator", "Jiangyutong1203")
