@@ -1,5 +1,5 @@
 # ============================================================================
-# Descriptive Statistics Calculator App
+# Trait Evaluation Summary App
 # ----------------------------------------------------------------------------
 # Upload a field-study Excel file (protein expression), optionally a second
 # file (bioassay), and merge them by user-chosen key columns with a chosen
@@ -23,7 +23,7 @@
 #   2. X-axis      — choose the primary factor (the split column, e.g. insect,
 #                    is offered and internally matched to "FAW: var" columns)
 #   3. Fill colour — interaction factor(s) (bars dodge side by side)
-#   4. Facet       — split the chart into panels
+#   4. Facet       — split the chart into panels (row count adjustable)
 #   5. Jitter      — optionally overlay the raw per-row data points
 #
 # Required packages:
@@ -110,7 +110,7 @@ read_upload <- function(path, sheet) {
 # UI
 # ----------------------------------------------------------------------------
 ui <- page_sidebar(
-  title = "Descriptive Statistics calculator",
+  title = "Descriptive Statistics Calculator",
   theme  = bs_theme(bootswatch = "flatly", base_font = font_google("Inter")),
 
   sidebar = sidebar(
@@ -227,6 +227,7 @@ ui <- page_sidebar(
           uiOutput("plot_x_ui"),
           uiOutput("plot_fill_ui"),
           uiOutput("plot_facet_ui"),
+          uiOutput("plot_facet_nrow_ui"),
 
           hr(class = "my-2"),
 
@@ -256,6 +257,7 @@ ui <- page_sidebar(
     ),
     nav_panel(
       "Data preview",
+      downloadButton("dl_preview", "Download CSV", class = "btn-sm mb-2"),
       uiOutput("preview_info"),
       DTOutput("raw_table")
     )
@@ -308,14 +310,31 @@ server <- function(input, output, session) {
     ch1 <- names(req(raw1()))
     ch2 <- names(req(raw2()))
 
-    # Heuristic default key for the very first row: an identity column
-    # likely present in both files (first match wins).
+    # Heuristic default key for the very first row: prefer "Plant ID
+    # (ABBRC)" on the expression side and "Plant ID" on the bioassay side;
+    # fall back to an identity column likely present in both files, then to
+    # no pre-selection. Matching is case-insensitive and tolerant of . _ -
+    # separators (e.g. "plant_id (ABBRC)"), so a slightly different spelling
+    # still wins. This is only the initial selection — every column remains
+    # available in the dropdowns.
+    # norm_nm(): "\n" belongs inside [\r\n] — in TRE, "\n" outside a
+    # bracket expression is a literal "n" (R extended regex has no escape
+    # sequences), so a header containing a real line break such as
+    # "Plant ID\r\n(ABBRC)" would never match otherwise.
     prefer <- intersect(c("PSS:BARCD", "event", "Batch"),
                         intersect(ch1, ch2))[1] %||% ""
+    norm_nm <- function(x) tolower(gsub("[\\s._-]+", " ",
+                                        gsub("[\r\n]+", " ", x)))
+    pick_default <- function(choices, pattern, fallback) {
+      hit <- which(grepl(pattern, norm_nm(choices)))[1]
+      if (!is.na(hit)) choices[hit] else fallback
+    }
+    def_e <- pick_default(ch1, "^plant id \\(abbrc\\)$", prefer)
+    def_b <- pick_default(ch2, "^plant id$", prefer)
 
     rows <- key_rows()
     if (length(rows) == 1 && is.null(rows[[1]]$e)) {
-      rows[[1]] <- list(e = prefer, b = prefer)
+      rows[[1]] <- list(e = def_e, b = def_b)
     }
 
     tagList(
@@ -558,7 +577,7 @@ server <- function(input, output, session) {
   # ---- 3. Grouping + optional split-by ---------------------------------------
   output$group_ui <- renderUI({
     ch <- group_choices()
-    default <- intersect(c( "construct", "GOI","Tissue"), ch)
+    default <- intersect(c( "construct","Construct ID", "GOI","Tissue","Insect species"), ch)
     selectizeInput("group_by", "Grouping factor(s)", choices = ch,
                    selected = default, multiple = TRUE,
                    options = list(placeholder = "Choose one or more factors"))
@@ -660,7 +679,7 @@ server <- function(input, output, session) {
   output$vars_ui <- renderUI({
     ch <- var_choices()
     default <- intersect(c("IC3001", "Cry9Ca", "Cry1Ab", "Bt51",
-                           "ACB", "FAW", "mortality", "defoliation"), ch)
+                           "ACB", "FAW", "mortality", "defoliation","Damage%"), ch)
     if (length(default) == 0) default <- head(ch, 3)
     selectizeInput("vars", "Variable(s)", choices = ch,
                    selected = default, multiple = TRUE,
@@ -951,6 +970,11 @@ server <- function(input, output, session) {
               options = list(scrollX = TRUE, pageLength = 15), rownames = FALSE)
   })
 
+  output$dl_preview <- downloadHandler(
+    filename = function() paste0("data_preview_", Sys.Date(), ".csv"),
+    content  = function(file) write.csv(req(qc_data()), file, row.names = FALSE)
+  )
+
   # ==========================================================================
   # 6. Bar plot
   # ==========================================================================
@@ -1133,6 +1157,15 @@ server <- function(input, output, session) {
                    options = list(placeholder = "None (single panel)"))
   })
 
+  # Rows control for facet_wrap: shown only when a facet variable is chosen.
+  # Empty (NA) keeps facet_wrap's automatic layout, so existing plots are
+  # unchanged unless the user picks a value.
+  output$plot_facet_nrow_ui <- renderUI({
+    if (length(input$plot_facet %||% character(0)) == 0) return(NULL)
+    numericInput("plot_facet_nrow", "Facet rows (optional)",
+                 value = NA, min = 1, max = 20, step = 1)
+  })
+
   # Raw rows reshaped to the four plot aesthetics; x/fill/facet are factors.
   # Several interaction factors are combined into one fill variable
   # (e.g. construct "x" GOI), and several facet variables into one panel
@@ -1284,6 +1317,7 @@ server <- function(input, output, session) {
     # 4. facets
     if (has_facet) {
       p <- p + facet_wrap(~ facet, scales = "free_x",
+                          nrow = input$plot_facet_nrow,  # NA = automatic
                           labeller = label_wrap_gen(width = 22))
     }
 
